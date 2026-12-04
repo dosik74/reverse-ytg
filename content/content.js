@@ -111,10 +111,22 @@
         }
       }
 
+      const thumbs = videoDetails.thumbnail?.thumbnails;
+      const thumbUrl = Array.isArray(thumbs) && thumbs.length > 0
+        ? thumbs[thumbs.length - 1].url
+        : (videoDetails.videoId ? `https://i.ytimg.com/vi/${videoDetails.videoId}/hqdefault.jpg` : '');
+
+      const avatarImg =
+        document.querySelector('ytd-video-owner-renderer #avatar img#img') ||
+        document.querySelector('#owner #avatar img') ||
+        document.querySelector('ytd-channel-name img');
+
       return {
         videoId: videoDetails.videoId || '',
         title: videoDetails.title || getCleanTitle(),
-        author: videoDetails.author || '',
+        author: videoDetails.author || document.querySelector('#owner #channel-name a')?.textContent?.trim() || '',
+        channelAvatar: avatarImg?.src || '',
+        thumbnail: thumbUrl,
         duration: Number(videoDetails.lengthSeconds) || 0,
         formats,
         captions
@@ -122,6 +134,18 @@
     } catch {
       return null;
     }
+  }
+
+  function extractPageBranding() {
+    const ogImage = document.querySelector('meta[property="og:image"]')?.getAttribute('content') || '';
+    const videoPoster = document.querySelector('video[poster]')?.getAttribute('poster') || '';
+    const siteName = document.querySelector('meta[property="og:site_name"]')?.getAttribute('content') || location.hostname.replace(/^www\./, '');
+    const iconLink = document.querySelector('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]')?.href || '';
+    return {
+      thumbnail: ogImage || videoPoster || '',
+      channelName: siteName,
+      channelAvatar: iconLink
+    };
   }
 
   function extractPerfMediaUrls() {
@@ -143,9 +167,15 @@
     const title = getCleanTitle();
     const { media, subtitles } = extractHtmlMedia();
     const yt = extractYouTubeData();
+    const branding = extractPageBranding();
     const perfUrls = extractPerfMediaUrls();
 
-    const key = `${location.href}|${title}|${media.length}|${yt?.videoId || ''}|${yt?.formats?.length || 0}|${perfUrls.length}`;
+    const thumbnail = yt?.thumbnail || branding.thumbnail;
+    const channelName = yt?.author || branding.channelName;
+    const channelAvatar = yt?.channelAvatar || branding.channelAvatar;
+    const duration = yt?.duration || media.find((m) => m.duration > 0)?.duration || 0;
+
+    const key = `${location.href}|${title}|${media.length}|${yt?.videoId || ''}|${yt?.formats?.length || 0}|${perfUrls.length}|${channelAvatar}|${thumbnail}`;
     if (!force && key === lastReportedKey) return;
     lastReportedKey = key;
 
@@ -155,6 +185,10 @@
         pageUrl: location.href,
         title: yt?.title || title,
         videoId: yt?.videoId || '',
+        thumbnail,
+        channelName,
+        channelAvatar,
+        duration,
         media,
         subtitles: [...subtitles, ...(yt?.captions || [])],
         ytFormats: yt?.formats || [],

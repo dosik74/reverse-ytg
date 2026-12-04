@@ -160,6 +160,8 @@ browser.tabs.onActivated.addListener(({ tabId }) => {
   updateTabIcon(tabId);
 });
 
+const serverFormatsCache = new Map();
+
 // Unified RPC message handler
 browser.runtime.onMessage.addListener((msg, sender) => {
   if (!msg || !msg.type) return undefined;
@@ -197,6 +199,34 @@ browser.runtime.onMessage.addListener((msg, sender) => {
           return { ok: true, ...detector.getTabStreams(active.id) };
         }
         return { ok: false };
+      })();
+    }
+
+    case 'GET_SERVER_FORMATS': {
+      return (async () => {
+        const pageUrl = msg.url;
+        if (!pageUrl || settings.backendMode === 'browser') return { ok: false };
+        const cached = serverFormatsCache.get(pageUrl);
+        if (cached && Date.now() - cached.ts < 120000) {
+          return cached.data;
+        }
+        const activeUrl = await downloader.resolveActiveServerUrl(settings);
+        if (!activeUrl) return { ok: false };
+        try {
+          const base = activeUrl.replace(/\/+$/, '');
+          const res = await fetch(`${base}/formats?url=${encodeURIComponent(pageUrl)}`);
+          if (!res.ok) return { ok: false };
+          const data = await res.json();
+          if (data?.ok) {
+            serverFormatsCache.set(pageUrl, { ts: Date.now(), data });
+            if (serverFormatsCache.size > 30) {
+              serverFormatsCache.delete(serverFormatsCache.keys().next().value);
+            }
+          }
+          return data;
+        } catch {
+          return { ok: false };
+        }
       })();
     }
 

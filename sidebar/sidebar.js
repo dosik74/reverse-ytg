@@ -77,7 +77,7 @@ function renderQueue() {
       <div class="job-title">${escapeHtml(job.filename)}</div>
       <div class="job-meta">
         <span class="status-pill st-${job.status}">${STATUS_LABELS[job.status] || job.status}</span>
-        <span>${formatSize(job.downloadedBytes)}${segInfo}${speedInfo} (${job.progress}%)</span>
+        <span>${job.detail ? `${escapeHtml(job.detail)} • ` : ''}${formatSize(job.downloadedBytes)}${segInfo}${speedInfo} (${job.progress}%)</span>
       </div>
       <div class="bar"><div class="bar-fill ${isDone ? 'done' : isErr ? 'err' : ''}" style="width:${job.progress}%"></div></div>
       ${job.error ? `<div class="error-text">${escapeHtml(job.error)}</div>` : ''}

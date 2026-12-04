@@ -738,31 +738,83 @@ export class DownloadManager {
     const finalFilename = job.filename.replace(/\.[a-z0-9]{2,5}$/i, `.${resolvedContainer}`);
     job.filename = finalFilename;
 
-    updateProgress({ status: DOWNLOAD_STATUS.MUXING, progress: 35 });
+    updateProgress({ status: DOWNLOAD_STATUS.DOWNLOADING, progress: 2, detail: 'Запуск на сервере...' });
 
-    const u = new URL(`${base}/download`);
-    u.searchParams.set('url', pageUrl);
-    u.searchParams.set('quality', targetHeight);
-    u.searchParams.set('container', resolvedContainer);
-    u.searchParams.set('filename', finalFilename.split('/').pop() || 'video.mp4');
+    const startRes = await fetch(`${base}/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url: pageUrl,
+        quality: targetHeight,
+        container: resolvedContainer,
+        filename: finalFilename.split('/').pop() || 'video.mp4'
+      }),
+      signal
+    });
 
-    const res = await fetch(u.toString(), { signal });
-    if (!res.ok) {
-      let msg = `Ошибка сервера HTTP ${res.status}`;
-      try {
-        const errJson = await res.json();
-        if (errJson?.error) msg = errJson.error;
-      } catch {
-        // ignore JSON parse error
-      }
-      throw new Error(msg);
+    if (!startRes.ok) {
+      throw new Error(`Ошибка запуска на сервере HTTP ${startRes.status}`);
+    }
+    const startData = await startRes.json();
+    if (!startData?.ok || !startData?.jobId) {
+      throw new Error(startData?.error || 'Сервер не вернул jobId');
     }
 
-    const total = Number(res.headers.get('content-length')) || 0;
-    const reader = res.body?.getReader();
+    const serverJobId = startData.jobId;
+    let readyInfo = null;
+
+    while (true) {
+      if (signal.aborted) {
+        fetch(`${base}/file/${serverJobId}`, { method: 'DELETE' }).catch(() => {});
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      await new Promise((r) => setTimeout(r, 750));
+
+      const stRes = await fetch(`${base}/status/${serverJobId}`, { signal });
+      if (!stRes.ok) throw new Error(`Ошибка статуса сервера HTTP ${stRes.status}`);
+      const st = await stRes.json();
+
+      if (st.status === 'error') {
+        throw new Error(st.error || 'Ошибка обработки на сервере');
+      }
+
+      if (st.status === 'ready') {
+        readyInfo = st;
+        break;
+      }
+
+      const scaled = Math.max(3, Math.min(72, Math.round((Number(st.progress) || 0) * 0.72)));
+      updateProgress({
+        status: st.status === 'muxing' ? DOWNLOAD_STATUS.MUXING : DOWNLOAD_STATUS.DOWNLOADING,
+        progress: scaled,
+        detail: [st.detail, st.speed].filter(Boolean).join(' • ')
+      });
+    }
+
+    const fileUrl = `${base}/file/${serverJobId}`;
+    const total = Number(readyInfo?.filesize) || 0;
+
+    // For large >550MB files, stream directly via Firefox Download Manager to avoid high RAM use
+    if (total > 550 * 1024 * 1024) {
+      updateProgress({ status: DOWNLOAD_STATUS.SAVING, progress: 95, detail: 'Передача в Firefox...' });
+      const downloadId = await browser.downloads.download({
+        url: fileUrl,
+        filename: finalFilename,
+        saveAs: false,
+        conflictAction: 'uniquify'
+      });
+      job.downloadId = downloadId;
+      return;
+    }
+
+    updateProgress({ status: DOWNLOAD_STATUS.DOWNLOADING, progress: 74, detail: 'Передача файла с сервера...' });
+    const fileRes = await fetch(fileUrl, { signal });
+    if (!fileRes.ok) throw new Error(`Ошибка скачивания файла HTTP ${fileRes.status}`);
+
+    const reader = fileRes.body?.getReader();
     let bytes;
     if (!reader) {
-      bytes = new Uint8Array(await res.arrayBuffer());
+      bytes = new Uint8Array(await fileRes.arrayBuffer());
     } else {
       const chunks = [];
       let loaded = 0;
@@ -775,13 +827,16 @@ export class DownloadManager {
           status: DOWNLOAD_STATUS.DOWNLOADING,
           downloadedBytes: loaded,
           totalBytes: total || loaded,
-          progress: total ? Math.min(96, Math.round((loaded / total) * 96)) : 75
+          progress: total ? Math.min(97, 74 + Math.round((loaded / total) * 23)) : 85,
+          detail: 'Получение готового файла...'
         });
       }
       bytes = concatBytes(chunks);
     }
 
-    updateProgress({ status: DOWNLOAD_STATUS.SAVING, progress: 98 });
+    fetch(`${base}/file/${serverJobId}`, { method: 'DELETE' }).catch(() => {});
+
+    updateProgress({ status: DOWNLOAD_STATUS.SAVING, progress: 98, detail: 'Сохранение на диск...' });
     const blob = new Blob([bytes], { type: getMimeForExt(resolvedContainer) });
     const blobUrl = URL.createObjectURL(blob);
     const downloadId = await browser.downloads.download({

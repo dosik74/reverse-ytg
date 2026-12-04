@@ -11,19 +11,31 @@
       <img src="../icons/logo-48.png" alt="" class="logo">
       <div>
         <h1>reversex yt</h1>
-        <span class="subtitle">Без ограничений • v10</span>
+        <span class="subtitle">Без ограничений • Server + Browser</span>
       </div>
     </div>
     <div class="top-actions">
       <button id="btnRescan" class="icon-btn" title="Пересканировать страницу">↻</button>
       <button id="btnSidebar" class="icon-btn" title="Открыть боковую панель">◧</button>
-      <button id="btnOptions" class="icon-btn" title="Настройки и правила">⚙</button>
+      <button id="btnOptions" class="icon-btn" title="Настройки и сервер">⚙</button>
     </div>
   </header>
 
-  <section class="page-bar">
-    <div id="pageTitle" class="page-title">Загрузка...</div>
-    <button id="btnDownloadMax" class="btn-primary btn-sm" disabled>⬇ Макс. качество</button>
+  <section id="heroCard" class="hero-card">
+    <div id="posterWrap" class="poster-wrap hidden">
+      <img id="heroPoster" class="poster-img" alt="">
+      <span id="heroDuration" class="duration-pill hidden"></span>
+    </div>
+    <div class="hero-info">
+      <div class="channel-row">
+        <img id="heroAvatar" class="channel-avatar hidden" alt="">
+        <span id="heroChannel" class="channel-name"></span>
+      </div>
+      <div class="hero-title-row">
+        <div id="pageTitle" class="page-title">Поиск видео...</div>
+        <button id="btnDownloadMax" class="btn-primary btn-sm" disabled>⬇ Макс. качество</button>
+      </div>
+    </div>
   </section>
 
   <main id="streamList" class="stream-list">

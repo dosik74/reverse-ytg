@@ -94,7 +94,16 @@ export class MediaDetector {
   ensureTab(tabId) {
     if (!this.tabStreams.has(tabId)) this.tabStreams.set(tabId, new Map());
     if (!this.tabMeta.has(tabId)) {
-      this.tabMeta.set(tabId, { title: 'video', pageUrl: '', videoId: '', subtitles: [] });
+      this.tabMeta.set(tabId, {
+        title: 'video',
+        pageUrl: '',
+        videoId: '',
+        thumbnail: '',
+        channelName: '',
+        channelAvatar: '',
+        duration: 0,
+        subtitles: []
+      });
     }
     return this.tabStreams.get(tabId);
   }
@@ -105,7 +114,7 @@ export class MediaDetector {
     this.onTabUpdated?.(tabId);
   }
 
-  updateTabInfo(tabId, { title, pageUrl, videoId }) {
+  updateTabInfo(tabId, { title, pageUrl, videoId, thumbnail, channelName, channelAvatar, duration }) {
     this.ensureTab(tabId);
     const meta = this.tabMeta.get(tabId);
     if (pageUrl) {
@@ -113,6 +122,10 @@ export class MediaDetector {
         if (extractVideoNavigationKey(meta.pageUrl) !== extractVideoNavigationKey(pageUrl)) {
           this.tabStreams.set(tabId, new Map());
           meta.subtitles = [];
+          meta.thumbnail = '';
+          meta.channelName = '';
+          meta.channelAvatar = '';
+          meta.duration = 0;
         }
       }
       meta.pageUrl = pageUrl;
@@ -129,6 +142,10 @@ export class MediaDetector {
       }
     }
     if (videoId) meta.videoId = videoId;
+    if (thumbnail) meta.thumbnail = thumbnail;
+    if (channelName) meta.channelName = channelName;
+    if (channelAvatar) meta.channelAvatar = channelAvatar;
+    if (duration) meta.duration = duration;
     this.onTabUpdated?.(tabId);
   }
 
@@ -137,7 +154,11 @@ export class MediaDetector {
     this.updateTabInfo(tabId, {
       title: payload.title,
       pageUrl: payload.pageUrl,
-      videoId: payload.videoId
+      videoId: payload.videoId,
+      thumbnail: payload.thumbnail,
+      channelName: payload.channelName,
+      channelAvatar: payload.channelAvatar,
+      duration: payload.duration
     });
     const meta = this.tabMeta.get(tabId);
     const map = this.ensureTab(tabId);

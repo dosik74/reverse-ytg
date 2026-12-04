@@ -2,12 +2,18 @@ import { DOWNLOAD_STATUS, STREAM_KIND } from '../lib/constants.js';
 import { renderSmartName } from '../lib/smart-naming.js';
 
 const pageTitleEl = document.getElementById('pageTitle');
+const posterWrapEl = document.getElementById('posterWrap');
+const heroPosterEl = document.getElementById('heroPoster');
+const heroDurationEl = document.getElementById('heroDuration');
+const heroAvatarEl = document.getElementById('heroAvatar');
+const heroChannelEl = document.getElementById('heroChannel');
 const streamListEl = document.getElementById('streamList');
 const btnDownloadMax = document.getElementById('btnDownloadMax');
 const queuePreviewEl = document.getElementById('queuePreview');
 const queueMiniListEl = document.getElementById('queueMiniList');
 
 let state = { tabId: -1, meta: {}, streams: [], queue: [], settings: {} };
+let serverInfo = null;
 
 function formatBytes(bytes) {
   if (!bytes || bytes <= 0) return '';
@@ -18,8 +24,10 @@ function formatBytes(bytes) {
 
 function formatDuration(sec) {
   if (!sec || sec <= 0) return '';
-  const m = Math.floor(sec / 60);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
   const s = Math.floor(sec % 60);
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
@@ -27,37 +35,265 @@ async function loadState() {
   const resp = await browser.runtime.sendMessage({ type: 'GET_TAB_STREAMS' });
   state = resp;
   render();
+
+  const pageUrl = state.meta?.pageUrl || '';
+  if (pageUrl && state.settings?.backendMode !== 'browser' && !serverInfo) {
+    browser.runtime.sendMessage({ type: 'GET_SERVER_FORMATS', url: pageUrl }).then((res) => {
+      if (res?.ok) {
+        serverInfo = res;
+        render();
+      }
+    }).catch(() => {});
+  }
+}
+
+function renderHero() {
+  const title = serverInfo?.title || state.meta?.title || 'Текущая вкладка';
+  const thumb = state.meta?.thumbnail || serverInfo?.thumbnail || '';
+  const channel = state.meta?.channelName || serverInfo?.channel || '';
+  const avatar = state.meta?.channelAvatar || '';
+  const duration = state.meta?.duration || serverInfo?.duration || 0;
+
+  pageTitleEl.textContent = title;
+
+  if (thumb) {
+    heroPosterEl.src = thumb;
+    posterWrapEl.classList.remove('hidden');
+  } else {
+    posterWrapEl.classList.add('hidden');
+  }
+
+  const durStr = formatDuration(duration);
+  if (durStr) {
+    heroDurationEl.textContent = durStr;
+    heroDurationEl.classList.remove('hidden');
+  } else {
+    heroDurationEl.classList.add('hidden');
+  }
+
+  if (avatar) {
+    heroAvatarEl.src = avatar;
+    heroAvatarEl.classList.remove('hidden');
+  } else {
+    heroAvatarEl.classList.add('hidden');
+  }
+
+  heroChannelEl.textContent = channel || (state.meta?.pageUrl ? new URL(state.meta.pageUrl).hostname.replace(/^www\./, '') : '');
+}
+
+function buildServerCard() {
+  if (!serverInfo?.ok || !Array.isArray(serverInfo.qualities) || serverInfo.qualities.length === 0) {
+    return null;
+  }
+
+  const topQ = serverInfo.qualities[0];
+  const card = document.createElement('div');
+  card.className = 'stream-card';
+
+  const is4k = (topQ.height || 0) >= 2160;
+  const top = document.createElement('div');
+  top.className = 'stream-top';
+  top.innerHTML = `
+    <div class="badges">
+      <span class="badge ${is4k ? 'badge-4k' : 'badge-q'}">${topQ.height}p</span>
+      <span class="badge badge-server">SERVER • СО ЗВУКОМ</span>
+      ${topQ.fps ? `<span class="badge">${topQ.fps}fps</span>` : ''}
+      ${topQ.vcodec ? `<span class="badge">${escapeHtml(topQ.vcodec)}</span>` : ''}
+    </div>
+    <div class="meta-line">${formatBytes(topQ.filesize)}</div>
+  `;
+  card.appendChild(top);
+
+  const controls = document.createElement('div');
+  controls.className = 'controls-grid';
+
+  const qualitySelect = document.createElement('select');
+  for (const q of serverInfo.qualities) {
+    const opt = document.createElement('option');
+    opt.value = String(q.height);
+    const sz = q.filesize ? ` • ${formatBytes(q.filesize)}` : '';
+    const fps = q.fps > 30 ? ` ${q.fps}fps` : '';
+    opt.textContent = `Качество: ${q.height}p${fps}${sz}`;
+    qualitySelect.appendChild(opt);
+  }
+
+  const containerSelect = document.createElement('select');
+  for (const [val, label] of [
+    ['mp4', 'MP4 (H.264/AAC)'],
+    ['mkv', 'MKV (универсальный)'],
+    ['webm', 'WebM (VP9/Opus)'],
+    ['m4a', 'Только звук (M4A)'],
+    ['mp3', 'Только звук (MP3)']
+  ]) {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = label;
+    if (val === state.settings?.preferredContainer) opt.selected = true;
+    containerSelect.appendChild(opt);
+  }
+
+  controls.append(qualitySelect, containerSelect);
+  card.appendChild(controls);
+
+  const actions = document.createElement('div');
+  actions.className = 'card-actions';
+
+  const nameInput = document.createElement('input');
+  nameInput.className = 'name-input';
+
+  const syncName = () => {
+    const h = Number(qualitySelect.value) || topQ.height;
+    nameInput.value = renderSmartName(state.settings?.smartNamingTemplate, {
+      title: serverInfo.title || state.meta?.title,
+      height: h,
+      qualityLabel: `${h}p`,
+      pageUrl: state.meta?.pageUrl
+    });
+  };
+  syncName();
+  qualitySelect.addEventListener('change', syncName);
+
+  const btnDl = document.createElement('button');
+  btnDl.className = 'btn-primary btn-sm';
+  btnDl.textContent = '⬇ Скачать';
+  btnDl.addEventListener('click', async () => {
+    const h = Number(qualitySelect.value) || topQ.height;
+    await browser.runtime.sendMessage({
+      type: 'START_DOWNLOAD',
+      payload: {
+        stream: {
+          id: `srv:${state.meta?.pageUrl}:${h}`,
+          url: state.meta?.pageUrl,
+          pageUrl: state.meta?.pageUrl,
+          title: serverInfo.title || state.meta?.title,
+          kind: STREAM_KIND.ADAPTIVE_PAIR,
+          protocol: 'SERVER',
+          height: h,
+          qualityLabel: `${h}p`,
+          hasVideo: true,
+          hasAudio: true,
+          ext: containerSelect.value === 'auto' ? 'mp4' : containerSelect.value
+        },
+        container: containerSelect.value,
+        customName: nameInput.value
+      }
+    });
+    btnDl.textContent = '✓ В очереди';
+    setTimeout(() => { btnDl.textContent = '⬇ Скачать'; }, 1200);
+  });
+
+  actions.append(nameInput, btnDl);
+  card.appendChild(actions);
+  return card;
+}
+
+function buildGroupedSubtitlesCard(subStreams) {
+  if (!subStreams || subStreams.length === 0) return null;
+  const card = document.createElement('div');
+  card.className = 'stream-card';
+
+  const top = document.createElement('div');
+  top.className = 'stream-top';
+  top.innerHTML = `
+    <div class="badges">
+      <span class="badge badge-sub">Субтитры (${subStreams.length})</span>
+      <span class="badge badge-proto">SUB</span>
+    </div>
+  `;
+  card.appendChild(top);
+
+  const controls = document.createElement('div');
+  controls.className = 'controls-grid';
+
+  const subSelect = document.createElement('select');
+  for (const s of subStreams) {
+    const opt = document.createElement('option');
+    opt.value = s.url;
+    opt.textContent = `${s.qualityLabel || s.lang} (${s.lang || 'sub'})`;
+    subSelect.appendChild(opt);
+  }
+
+  const fmtSelect = document.createElement('select');
+  fmtSelect.innerHTML = `<option value="vtt">WebVTT (.vtt)</option><option value="srt">SubRip (.srt)</option>`;
+  controls.append(subSelect, fmtSelect);
+  card.appendChild(controls);
+
+  const actions = document.createElement('div');
+  actions.className = 'card-actions';
+
+  const nameInput = document.createElement('input');
+  nameInput.className = 'name-input';
+  nameInput.value = renderSmartName(state.settings?.smartNamingTemplate, {
+    title: serverInfo?.title || state.meta?.title,
+    qualityLabel: subStreams[0].lang || 'sub',
+    pageUrl: state.meta?.pageUrl
+  });
+
+  const btnDl = document.createElement('button');
+  btnDl.className = 'btn-primary btn-sm';
+  btnDl.textContent = '⬇ Скачать';
+  btnDl.addEventListener('click', async () => {
+    const chosen = subStreams.find((s) => s.url === subSelect.value) || subStreams[0];
+    await browser.runtime.sendMessage({
+      type: 'START_DOWNLOAD',
+      payload: {
+        stream: chosen,
+        container: fmtSelect.value,
+        customName: nameInput.value
+      }
+    });
+    btnDl.textContent = '✓ В очереди';
+    setTimeout(() => { btnDl.textContent = '⬇ Скачать'; }, 1200);
+  });
+
+  actions.append(nameInput, btnDl);
+  card.appendChild(actions);
+  return card;
 }
 
 function render() {
-  pageTitleEl.textContent = state.meta?.title || 'Текущая вкладка';
-  const hasExternalBackend = Boolean(state.settings?.serverUrl && state.settings?.backendMode !== 'browser') || Boolean(state.settings?.useCompanionFallback);
-  const downloadable = state.streams.filter((s) => !s.isSubtitle && !s.isAudioOnly && !s.drmProtected && (!s.missingAudio || hasExternalBackend));
-  btnDownloadMax.disabled = downloadable.length === 0;
+  renderHero();
 
-  if (!state.streams || state.streams.length === 0) {
-    streamListEl.innerHTML = `<div class="empty">Медиапотоки пока не обнаружены.<br>Запустите воспроизведение видео на странице и нажмите ↻.</div>`;
-  } else {
-    streamListEl.innerHTML = '';
-    for (const s of state.streams) {
-      streamListEl.appendChild(renderStreamCard(s));
-    }
+  const hasExternalBackend = Boolean((state.settings?.serverUrl || state.settings?.fallbackServerUrls?.length) && state.settings?.backendMode !== 'browser') || Boolean(state.settings?.useCompanionFallback);
+  const videoStreams = (state.streams || []).filter((s) => !s.isSubtitle);
+  const subStreams = (state.streams || []).filter((s) => s.isSubtitle);
+  const downloadable = videoStreams.filter((s) => !s.isAudioOnly && !s.drmProtected && (!s.missingAudio || hasExternalBackend));
+  btnDownloadMax.disabled = downloadable.length === 0 && !(serverInfo?.qualities?.length > 0);
+
+  streamListEl.innerHTML = '';
+
+  const srvCard = buildServerCard();
+  if (srvCard) streamListEl.appendChild(srvCard);
+
+  // If server qualities are loaded on YouTube, avoid showing redundant low-res 360p card unless there are other non-YT streams
+  const visibleStreams = srvCard
+    ? videoStreams.filter((s) => s.protocol !== 'YT' && s.protocol !== 'YT-VIDEO')
+    : videoStreams;
+
+  for (const s of visibleStreams) {
+    streamListEl.appendChild(renderStreamCard(s, hasExternalBackend));
   }
+
+  const subCard = buildGroupedSubtitlesCard(subStreams);
+  if (subCard) streamListEl.appendChild(subCard);
+
+  if (streamListEl.children.length === 0) {
+    streamListEl.innerHTML = `<div class="empty">Медиапотоки пока не обнаружены.<br>Запустите видео на странице и нажмите ↻.</div>`;
+  }
+
   renderQueueMini();
 }
 
-function renderStreamCard(stream) {
+function renderStreamCard(stream, hasExternalBackend) {
   const card = document.createElement('div');
   card.className = 'stream-card';
 
   const is4k = (stream.height || 0) >= 2160;
-  const qBadgeClass = stream.isSubtitle
-    ? 'badge-sub'
-    : stream.isAudioOnly
-      ? 'badge-audio'
-      : is4k
-        ? 'badge-4k'
-        : 'badge-q';
+  const qBadgeClass = stream.isAudioOnly
+    ? 'badge-audio'
+    : is4k
+      ? 'badge-4k'
+      : 'badge-q';
 
   const top = document.createElement('div');
   top.className = 'stream-top';
@@ -69,9 +305,8 @@ function renderStreamCard(stream) {
     <span class="badge badge-proto">${escapeHtml(stream.protocol || stream.kind)}</span>
     ${stream.fps ? `<span class="badge">${stream.fps}fps</span>` : ''}
     ${stream.codecs ? `<span class="badge">${escapeHtml(stream.codecs)}</span>` : ''}
-    ${stream.missingAudio ? `<span class="badge badge-sabr" title="Аудиодорожка ещё не перехвачена — запустите воспроизведение">🔇 нет звука</span>` : ''}
+    ${stream.missingAudio && !hasExternalBackend ? `<span class="badge badge-sabr">🔇 нет звука</span>` : ''}
     ${stream.drmProtected ? `<span class="badge badge-drm">DRM: ${escapeHtml(stream.drmSystem || 'Защита')}</span>` : ''}
-    ${stream.isSabrOnly ? `<span class="badge badge-sabr">SABR</span>` : ''}
   `;
 
   const metaLine = document.createElement('div');
@@ -79,15 +314,13 @@ function renderStreamCard(stream) {
   const metaParts = [
     formatBytes(stream.sizeBytes),
     formatDuration(stream.duration),
-    stream.bitrate ? `${Math.round(stream.bitrate / 1000)} kbps` : '',
-    stream.lang ? `(${stream.lang})` : ''
+    stream.bitrate ? `${Math.round(stream.bitrate / 1000)} kbps` : ''
   ].filter(Boolean);
   metaLine.textContent = metaParts.join(' • ');
 
   top.append(badges, metaLine);
   card.appendChild(top);
 
-  // Variant / Audio / Subtitle / Container controls
   const controls = document.createElement('div');
   controls.className = 'controls-grid';
 
@@ -116,37 +349,16 @@ function renderStreamCard(stream) {
       const label = a.name || a.language || a.lang || a.codecs || 'Аудио';
       const br = a.bitrate || a.bandwidth ? ` (${Math.round((a.bitrate || a.bandwidth) / 1000)}k)` : '';
       opt.textContent = `Звук: ${label}${br}`;
-      if (stream.audioUrl && val === stream.audioUrl) {
-        opt.selected = true;
-      }
+      if (stream.audioUrl && val === stream.audioUrl) opt.selected = true;
       audioSelect.appendChild(opt);
     }
     controls.appendChild(audioSelect);
   }
 
-  let subSelect = null;
-  const subs = stream.subtitleTracks || state.meta?.subtitles || [];
-  if (!stream.isSubtitle && subs.length > 0) {
-    subSelect = document.createElement('select');
-    const noneOpt = document.createElement('option');
-    noneOpt.value = '';
-    noneOpt.textContent = 'Субтитры: нет';
-    subSelect.appendChild(noneOpt);
-    for (const sub of subs) {
-      const opt = document.createElement('option');
-      opt.value = sub.url;
-      opt.textContent = `Субтитры: ${sub.name || sub.label || sub.language || sub.lang}`;
-      subSelect.appendChild(opt);
-    }
-    controls.appendChild(subSelect);
-  }
-
   const containerSelect = document.createElement('select');
-  const containers = stream.isSubtitle
-    ? [['vtt', 'WebVTT (.vtt)'], ['srt', 'SubRip (.srt)']]
-    : stream.isAudioOnly
-      ? [['auto', 'Формат: Авто'], ['m4a', 'M4A Audio'], ['mp3', 'MP3 / Audio']]
-      : [['auto', 'Формат: Авто'], ['mp4', 'MP4 (H.264/AAC)'], ['mkv', 'MKV (универсальный)'], ['webm', 'WebM (VP9/Opus)'], ['m4a', 'Только звук (M4A)']];
+  const containers = stream.isAudioOnly
+    ? [['auto', 'Формат: Авто'], ['m4a', 'M4A Audio'], ['mp3', 'MP3 / Audio']]
+    : [['auto', 'Формат: Авто'], ['mp4', 'MP4 (H.264/AAC)'], ['mkv', 'MKV (универсальный)'], ['webm', 'WebM (VP9/Opus)'], ['m4a', 'Только звук (M4A)']];
 
   for (const [val, label] of containers) {
     const opt = document.createElement('option');
@@ -158,7 +370,6 @@ function renderStreamCard(stream) {
   controls.appendChild(containerSelect);
   card.appendChild(controls);
 
-  // Filename + Download button
   const actions = document.createElement('div');
   actions.className = 'card-actions';
 
@@ -176,14 +387,11 @@ function renderStreamCard(stream) {
     isAudioOnly: stream.isAudioOnly
   });
 
-  const hasExternalBackend = Boolean(state.settings?.serverUrl && state.settings?.backendMode !== 'browser') || Boolean(state.settings?.useCompanionFallback);
   const btnDl = document.createElement('button');
   btnDl.className = 'btn-primary btn-sm';
   btnDl.textContent = stream.drmProtected ? 'DRM' : (stream.missingAudio && !hasExternalBackend ? '🔇 Нет звука' : '⬇ Скачать');
   btnDl.disabled = Boolean(stream.drmProtected || (stream.missingAudio && !hasExternalBackend));
-  if (stream.missingAudio && !hasExternalBackend) {
-    btnDl.title = 'Аудиодорожка ещё не поймана: запустите видео со звуком на 1–2 сек и нажмите ↻';
-  }
+
   btnDl.addEventListener('click', async () => {
     await browser.runtime.sendMessage({
       type: 'START_DOWNLOAD',
@@ -191,7 +399,6 @@ function renderStreamCard(stream) {
         stream,
         variantUrl: variantSelect?.value || null,
         audioUrl: audioSelect?.value || null,
-        subtitleUrl: subSelect?.value || null,
         container: containerSelect.value,
         customName: nameInput.value,
         useCompanion: Boolean(stream.isSabrOnly && state.settings?.useCompanionFallback)
@@ -211,7 +418,6 @@ function renderStreamCard(stream) {
 
   actions.append(nameInput, btnDl, btnCopy);
   card.appendChild(actions);
-
   return card;
 }
 
@@ -237,6 +443,7 @@ function renderQueueMini() {
         <span class="mini-job-name">${escapeHtml(job.filename)}</span>
         <span>${job.progress}%</span>
       </div>
+      ${job.detail ? `<div class="mini-job-detail">${escapeHtml(job.detail)}</div>` : ''}
       <div class="progress-track">
         <div class="progress-fill" style="width:${job.progress}%"></div>
       </div>
@@ -254,7 +461,31 @@ function escapeHtml(str) {
 }
 
 btnDownloadMax.addEventListener('click', async () => {
-  const hasExternalBackend = Boolean(state.settings?.serverUrl && state.settings?.backendMode !== 'browser') || Boolean(state.settings?.useCompanionFallback);
+  if (serverInfo?.qualities?.length > 0) {
+    const topQ = serverInfo.qualities[0];
+    await browser.runtime.sendMessage({
+      type: 'START_DOWNLOAD',
+      payload: {
+        stream: {
+          id: `srv:${state.meta?.pageUrl}:${topQ.height}`,
+          url: state.meta?.pageUrl,
+          pageUrl: state.meta?.pageUrl,
+          title: serverInfo.title || state.meta?.title,
+          kind: STREAM_KIND.ADAPTIVE_PAIR,
+          protocol: 'SERVER',
+          height: topQ.height,
+          qualityLabel: `${topQ.height}p`,
+          hasVideo: true,
+          hasAudio: true,
+          ext: 'mp4'
+        },
+        container: state.settings?.preferredContainer || 'auto'
+      }
+    });
+    return;
+  }
+
+  const hasExternalBackend = Boolean((state.settings?.serverUrl || state.settings?.fallbackServerUrls?.length) && state.settings?.backendMode !== 'browser') || Boolean(state.settings?.useCompanionFallback);
   const best = state.streams.find((s) => !s.isSubtitle && !s.isAudioOnly && !s.drmProtected && (!s.missingAudio || hasExternalBackend));
   if (!best) return;
   await browser.runtime.sendMessage({
@@ -268,6 +499,7 @@ btnDownloadMax.addEventListener('click', async () => {
 });
 
 document.getElementById('btnRescan').addEventListener('click', async () => {
+  serverInfo = null;
   await browser.runtime.sendMessage({ type: 'RESCAN_TAB' });
   await loadState();
 });
