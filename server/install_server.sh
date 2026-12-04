@@ -37,17 +37,32 @@ WantedBy=multi-user.target
 EOF
 
 sudo systemctl daemon-reload
-sudo systemctl enable --now reversex-ytdl.service
+sudo systemctl restart reversex-ytdl.service
+sudo systemctl enable reversex-ytdl.service
+sleep 1
 
 echo "[4/4] Настройка проксирования /ytdl/ в Nginx..."
-NGINX_SITE="/etc/nginx/sites-available/monitor"
-if [ -f "$NGINX_SITE" ]; then
-  if ! grep -q "location /ytdl/" "$NGINX_SITE"; then
-    sudo python3 - <<'PY'
-path = '/etc/nginx/sites-available/monitor'
+NGINX_TARGET=""
+for f in /etc/nginx/sites-enabled/*; do
+  [ -e "$f" ] || continue
+  if grep -q "8080" "$f"; then
+    NGINX_TARGET="$f"
+    break
+  fi
+done
+if [ -z "$NGINX_TARGET" ] && [ -f "/etc/nginx/sites-available/monitor" ]; then
+  NGINX_TARGET="/etc/nginx/sites-available/monitor"
+fi
+
+if [ -n "$NGINX_TARGET" ]; then
+  sudo python3 - "$NGINX_TARGET" <<'PY'
+import re, sys
+path = sys.argv[1]
 txt = open(path, 'r', encoding='utf-8').read()
+# Remove old broken /ytdl/ block if any
+txt = re.sub(r'\n\s*location\s+(?:\^~\s+)?/ytdl/\s*\{[^}]*\}\s*', '\n', txt)
 block = """
-    location /ytdl/ {
+    location ^~ /ytdl/ {
         proxy_pass http://127.0.0.1:8082/;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -55,23 +70,25 @@ block = """
         proxy_buffering off;
     }
 """
-idx = txt.rfind('}')
-if idx != -1:
-    txt = txt[:idx] + block + txt[idx:]
-    open(path, 'w', encoding='utf-8').write(txt)
+m = re.search(r'(\n\s*location\s+/\s*\{)', txt)
+if m:
+    txt = txt[:m.start()] + block + txt[m.start():]
+else:
+    idx = txt.rfind('}')
+    if idx != -1:
+        txt = txt[:idx] + block + txt[idx:]
+open(path, 'w', encoding='utf-8').write(txt)
 PY
-    sudo nginx -t && sudo systemctl reload nginx
-  fi
+  sudo nginx -t && sudo systemctl reload nginx
 else
-  echo "Внимание: $NGINX_SITE не найден. Сервер слушает на http://127.0.0.1:8082"
+  echo "Внимание: конфиг Nginx на порт 8080 не найден. Сервер слушает на http://127.0.0.1:8082"
 fi
 
 echo ""
 echo "=== Проверка работы ==="
-curl -s http://127.0.0.1:8082/health && echo ""
-if [ -f "$NGINX_SITE" ]; then
-  curl -s http://127.0.0.1:8080/ytdl/health && echo ""
-fi
+echo -n "8082: "; curl -s http://127.0.0.1:8082/health || true; echo ""
+echo -n "8080/ytdl: "; curl -s http://127.0.0.1:8080/ytdl/health || true; echo ""
+sudo systemctl --no-pager -l status reversex-ytdl.service | head -n 12 || true
 echo "Готово! В настройках расширения reversex yt укажите:"
 echo "  LAN:       http://192.168.1.170:8080/ytdl"
 echo "  Tailscale: http://100.70.142.15:8080/ytdl"
