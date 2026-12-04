@@ -181,10 +181,10 @@ export class DownloadManager {
         stream.isSabrOnly ||
         stream.missingAudio;
 
-      if (mode === 'server' || (mode === 'auto' && settings.serverUrl && isYoutubeOrAdaptive)) {
-        const serverOk = await this.checkServerHealth(settings.serverUrl);
-        if (serverOk) {
-          await this.runServerDownload(job, stream, settings, container, ctrl.signal, updateProgress);
+      if (mode === 'server' || (mode === 'auto' && (settings.serverUrl || settings.fallbackServerUrls?.length) && isYoutubeOrAdaptive)) {
+        const activeServerUrl = await this.resolveActiveServerUrl(settings);
+        if (activeServerUrl) {
+          await this.runServerDownload(job, stream, settings, activeServerUrl, container, ctrl.signal, updateProgress);
           job.status = DOWNLOAD_STATUS.COMPLETED;
           job.progress = 100;
           this.notify();
@@ -702,6 +702,17 @@ export class DownloadManager {
     return concatBytes(chunks);
   }
 
+  async resolveActiveServerUrl(settings) {
+    const candidates = [
+      settings.serverUrl,
+      ...(settings.fallbackServerUrls || [])
+    ].filter(Boolean);
+    for (const url of candidates) {
+      if (await this.checkServerHealth(url)) return url;
+    }
+    return null;
+  }
+
   async checkServerHealth(serverUrl) {
     if (!serverUrl) return false;
     const base = serverUrl.replace(/\/+$/, '');
@@ -719,8 +730,8 @@ export class DownloadManager {
     }
   }
 
-  async runServerDownload(job, stream, settings, container, signal, updateProgress) {
-    const base = settings.serverUrl.replace(/\/+$/, '');
+  async runServerDownload(job, stream, settings, serverUrl, container, signal, updateProgress) {
+    const base = serverUrl.replace(/\/+$/, '');
     const pageUrl = stream.pageUrl || stream.url;
     const targetHeight = stream.height ? String(stream.height) : (settings.preferredQuality || 'max');
     const resolvedContainer = container === 'auto' ? 'mp4' : container;
