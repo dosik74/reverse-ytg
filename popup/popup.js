@@ -31,7 +31,7 @@ async function loadState() {
 
 function render() {
   pageTitleEl.textContent = state.meta?.title || 'Текущая вкладка';
-  const downloadable = state.streams.filter((s) => !s.isSubtitle && !s.isAudioOnly && !s.drmProtected);
+  const downloadable = state.streams.filter((s) => !s.isSubtitle && !s.isAudioOnly && !s.drmProtected && !s.missingAudio);
   btnDownloadMax.disabled = downloadable.length === 0;
 
   if (!state.streams || state.streams.length === 0) {
@@ -177,8 +177,11 @@ function renderStreamCard(stream) {
 
   const btnDl = document.createElement('button');
   btnDl.className = 'btn-primary btn-sm';
-  btnDl.textContent = stream.drmProtected ? 'DRM' : '⬇ Скачать';
-  btnDl.disabled = Boolean(stream.drmProtected);
+  btnDl.textContent = stream.drmProtected ? 'DRM' : (stream.missingAudio ? '🔇 Нет звука' : '⬇ Скачать');
+  btnDl.disabled = Boolean(stream.drmProtected || stream.missingAudio);
+  if (stream.missingAudio) {
+    btnDl.title = 'Аудиодорожка ещё не поймана: запустите видео со звуком на 1–2 сек и нажмите ↻';
+  }
   btnDl.addEventListener('click', async () => {
     await browser.runtime.sendMessage({
       type: 'START_DOWNLOAD',
@@ -249,8 +252,7 @@ function escapeHtml(str) {
 }
 
 btnDownloadMax.addEventListener('click', async () => {
-  const candidates = state.streams.filter((s) => !s.isSubtitle && !s.isAudioOnly && !s.drmProtected);
-  const best = candidates.find((s) => !s.missingAudio) || candidates[0];
+  const best = state.streams.find((s) => !s.isSubtitle && !s.isAudioOnly && !s.drmProtected && !s.missingAudio);
   if (!best) return;
   await browser.runtime.sendMessage({
     type: 'START_DOWNLOAD',

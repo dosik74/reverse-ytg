@@ -463,6 +463,10 @@ export class DownloadManager {
     const audioUrl = opts.audioUrl || stream.audioUrl;
     const audioOnly = opts.container === 'm4a' || opts.container === 'mp3';
 
+    if (!audioOnly && !audioUrl) {
+      throw new Error('Аудиодорожка ещё не перехвачена. Проиграйте видео 1–2 сек со звуком, нажмите ↻ и повторите.');
+    }
+
     const vSize = audioOnly ? 0 : (stream.videoSizeBytes || stream.sizeBytes || 0);
     const aSize = stream.audioSizeBytes || 0;
     const totalExpected = vSize + aSize;

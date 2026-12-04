@@ -62,6 +62,20 @@ function stripYoutubeParams(urlStr, stripList = ['range', 'rn', 'rbuf', 'ump', '
   }
 }
 
+function extractVideoNavigationKey(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    if (u.hostname.includes('youtube.com')) {
+      if (u.pathname === '/watch') return `yt:watch:${u.searchParams.get('v') || ''}`;
+      if (u.pathname.startsWith('/shorts/')) return `yt:shorts:${u.pathname}`;
+      if (u.pathname.startsWith('/live/')) return `yt:live:${u.pathname}`;
+    }
+    return `${u.origin}${u.pathname}${u.search}`;
+  } catch {
+    return urlStr;
+  }
+}
+
 export class MediaDetector {
   constructor({ getSettings, onTabUpdated }) {
     this.getSettings = getSettings;
@@ -96,16 +110,9 @@ export class MediaDetector {
     const meta = this.tabMeta.get(tabId);
     if (pageUrl) {
       if (meta.pageUrl && meta.pageUrl !== pageUrl) {
-        // Check if path/query changed (e.g. YouTube SPA navigation)
-        try {
-          const prev = new URL(meta.pageUrl);
-          const next = new URL(pageUrl);
-          if (prev.origin !== next.origin || prev.pathname !== next.pathname || prev.search !== next.search) {
-            this.tabStreams.set(tabId, new Map());
-            meta.subtitles = [];
-          }
-        } catch {
+        if (extractVideoNavigationKey(meta.pageUrl) !== extractVideoNavigationKey(pageUrl)) {
           this.tabStreams.set(tabId, new Map());
+          meta.subtitles = [];
         }
       }
       meta.pageUrl = pageUrl;
@@ -218,7 +225,49 @@ export class MediaDetector {
       }
     }
 
+    if (Array.isArray(payload.perfUrls)) {
+      for (const pUrl of payload.perfUrls) {
+        this.recordYoutubePlaybackUrl(tabId, pUrl, 'GET', {});
+      }
+    }
+
     if (map.size > 0) this.onTabUpdated?.(tabId);
+  }
+
+  recordYoutubePlaybackUrl(tabId, url, method = 'GET', reqMeta = {}, fallbackMime = '', fallbackSize = 0, stripParams = ['range', 'rn', 'rbuf', 'ump', 'sabr']) {
+    const yt = stripYoutubeParams(url, stripParams);
+    if (!yt) return;
+    const info = YOUTUBE_ITAGS[yt.itag] || {};
+    const isAudio = (info.hasAudio && !info.hasVideo) || yt.mime.startsWith('audio/');
+    const isVideo = info.hasVideo || yt.mime.startsWith('video/');
+    if (!isAudio && !isVideo) return;
+
+    const codecLabel = info.vcodec || info.acodec || '';
+    const streamExt = info.ext || (yt.mime.includes('webm') ? 'webm' : (isAudio ? 'm4a' : 'mp4'));
+
+    this.addStream(tabId, {
+      id: yt.key,
+      url: yt.cleanUrl,
+      kind: (info.hasVideo && info.hasAudio) ? STREAM_KIND.DIRECT : STREAM_KIND.ADAPTIVE_PAIR,
+      protocol: yt.isSabr && method === 'POST' ? 'YT-SABR' : 'YT',
+      itag: yt.itag,
+      ext: streamExt,
+      mimeType: yt.mime || fallbackMime,
+      codecs: codecLabel,
+      width: info.width || 0,
+      height: info.height || 0,
+      fps: info.fps || 0,
+      bitrate: info.bitrate || 0,
+      sizeBytes: yt.clen || fallbackSize || 0,
+      duration: yt.dur || 0,
+      qualityLabel: info.height ? `${info.height}p` : (isAudio ? `${Math.round((info.bitrate || 128000) / 1000)}kbps` : 'YT'),
+      hasVideo: isVideo,
+      hasAudio: isAudio || (info.hasVideo && info.hasAudio),
+      isAudioOnly: isAudio && !isVideo,
+      isAdaptiveTrack: !(info.hasVideo && info.hasAudio),
+      isSabrOnly: yt.isSabr && method === 'POST',
+      headers: reqMeta
+    });
   }
 
   handleBeforeSendHeaders(details) {
@@ -251,37 +300,7 @@ export class MediaDetector {
 
     // YouTube videoplayback rule
     if (ruleMatch.rule?.id === 'youtube-googlevideo') {
-      const yt = stripYoutubeParams(url, ruleMatch.rule.stripParams);
-      if (!yt) return;
-      const info = YOUTUBE_ITAGS[yt.itag] || {};
-      const isAudio = info.hasAudio && !info.hasVideo || yt.mime.startsWith('audio/');
-      const isVideo = info.hasVideo || yt.mime.startsWith('video/');
-      const codecLabel = info.vcodec || info.acodec || '';
-      const streamExt = info.ext || (yt.mime.includes('webm') ? 'webm' : (isAudio ? 'm4a' : 'mp4'));
-
-      this.addStream(tabId, {
-        id: yt.key,
-        url: yt.cleanUrl,
-        kind: (info.hasVideo && info.hasAudio) ? STREAM_KIND.DIRECT : STREAM_KIND.ADAPTIVE_PAIR,
-        protocol: yt.isSabr && method === 'POST' ? 'YT-SABR' : 'YT',
-        itag: yt.itag,
-        ext: streamExt,
-        mimeType: yt.mime || contentType,
-        codecs: codecLabel,
-        width: info.width || 0,
-        height: info.height || 0,
-        fps: info.fps || 0,
-        bitrate: info.bitrate || 0,
-        sizeBytes: yt.clen || contentLength || 0,
-        duration: yt.dur || 0,
-        qualityLabel: info.height ? `${info.height}p` : (isAudio ? `${Math.round((info.bitrate || 128000) / 1000)}kbps` : 'YT'),
-        hasVideo: isVideo,
-        hasAudio: isAudio || (info.hasVideo && info.hasAudio),
-        isAudioOnly: isAudio && !isVideo,
-        isAdaptiveTrack: !(info.hasVideo && info.hasAudio),
-        isSabrOnly: yt.isSabr && method === 'POST',
-        headers: reqMeta
-      });
+      this.recordYoutubePlaybackUrl(tabId, url, method, reqMeta, contentType, contentLength, ruleMatch.rule.stripParams);
       return;
     }
 

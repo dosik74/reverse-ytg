@@ -61,7 +61,9 @@
     if (!location.hostname.includes('youtube.com')) return null;
     try {
       const uw = window.wrappedJSObject || window;
-      const pr = uw.ytInitialPlayerResponse;
+      const moviePlayer = document.querySelector('#movie_player')?.wrappedJSObject;
+      const livePr = typeof moviePlayer?.getPlayerResponse === 'function' ? moviePlayer.getPlayerResponse() : null;
+      const pr = livePr || uw.ytInitialPlayerResponse;
       if (!pr || typeof pr !== 'object') return null;
 
       const videoDetails = pr.videoDetails || {};
@@ -122,12 +124,28 @@
     }
   }
 
+  function extractPerfMediaUrls() {
+    const urls = [];
+    try {
+      const entries = performance.getEntriesByType('resource') || [];
+      for (const e of entries) {
+        if (e.name && e.name.includes('googlevideo.com/videoplayback')) {
+          urls.push(e.name);
+        }
+      }
+    } catch {
+      // Ignore performance API errors
+    }
+    return urls;
+  }
+
   function scanAndReport(force = false) {
     const title = getCleanTitle();
     const { media, subtitles } = extractHtmlMedia();
     const yt = extractYouTubeData();
+    const perfUrls = extractPerfMediaUrls();
 
-    const key = `${location.href}|${title}|${media.length}|${yt?.videoId || ''}|${yt?.formats?.length || 0}`;
+    const key = `${location.href}|${title}|${media.length}|${yt?.videoId || ''}|${yt?.formats?.length || 0}|${perfUrls.length}`;
     if (!force && key === lastReportedKey) return;
     lastReportedKey = key;
 
@@ -139,7 +157,8 @@
         videoId: yt?.videoId || '',
         media,
         subtitles: [...subtitles, ...(yt?.captions || [])],
-        ytFormats: yt?.formats || []
+        ytFormats: yt?.formats || [],
+        perfUrls
       }
     }).catch(() => {});
   }

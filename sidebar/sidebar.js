@@ -150,8 +150,8 @@ function renderStreams() {
     `;
     const btn = document.createElement('button');
     btn.className = 'btn-small';
-    btn.textContent = s.drmProtected ? `DRM (${s.drmSystem})` : '⬇ Скачать';
-    btn.disabled = Boolean(s.drmProtected);
+    btn.textContent = s.drmProtected ? `DRM (${s.drmSystem})` : (s.missingAudio ? '🔇 Нет звука' : '⬇ Скачать');
+    btn.disabled = Boolean(s.drmProtected || s.missingAudio);
     btn.addEventListener('click', () => {
       browser.runtime.sendMessage({
         type: 'START_DOWNLOAD',
