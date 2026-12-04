@@ -174,14 +174,14 @@ export class DownloadManager {
         throw new Error(`Поток защищён DRM (${stream.drmSystem || 'DRM'}). Обход DRM не поддерживается.`);
       }
 
-      const mode = settings.backendMode || 'auto';
+      const mode = settings.backendMode || 'server';
       const isYoutubeOrAdaptive =
         (stream.pageUrl || stream.url || '').includes('youtube.com') ||
         stream.kind === STREAM_KIND.ADAPTIVE_PAIR ||
         stream.isSabrOnly ||
         stream.missingAudio;
 
-      if (mode === 'server' || (mode === 'auto' && (settings.serverUrl || settings.fallbackServerUrls?.length) && isYoutubeOrAdaptive)) {
+      if (!stream.isSubtitle && (mode === 'server' || (mode === 'auto' && (settings.serverUrl || settings.fallbackServerUrls?.length) && isYoutubeOrAdaptive))) {
         const activeServerUrl = await this.resolveActiveServerUrl(settings);
         if (activeServerUrl) {
           await this.runServerDownload(job, stream, settings, activeServerUrl, container, ctrl.signal, updateProgress);
