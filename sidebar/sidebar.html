@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>StreamForge Боковая панель</title>
+  <link rel="stylesheet" href="sidebar.css">
+</head>
+<body>
+  <header class="header">
+    <div class="title-row">
+      <img src="../icons/icon-active.svg" alt="" class="logo">
+      <strong>StreamForge</strong>
+      <button id="btnSettings" class="icon-btn" title="Настройки">⚙</button>
+    </div>
+    <nav class="tabs">
+      <button class="tab active" data-tab="queue">Очередь <span id="queueBadge" class="count">0</span></button>
+      <button class="tab" data-tab="streams">Потоки <span id="streamBadge" class="count">0</span></button>
+    </nav>
+  </header>
+
+  <section id="panelQueue" class="panel">
+    <div class="panel-actions">
+      <button id="btnClearDone" class="btn-small">Очистить завершённые</button>
+    </div>
+    <div id="queueList" class="list"></div>
+  </section>
+
+  <section id="panelStreams" class="panel hidden">
+    <div class="panel-actions">
+      <span id="activeTabTitle" class="tab-title">Вкладка</span>
+      <button id="btnRescan" class="btn-small">↻</button>
+    </div>
+    <div id="sidebarStreams" class="list"></div>
+  </section>
+
+  <script type="module" src="sidebar.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "name": "streamforge_companion",
+  "description": "Optional StreamForge Native Messaging Companion (yt-dlp/ffmpeg)",
+  "path": "REPLACE_WITH_ABSOLUTE_PATH_TO_vdh_companion.bat_OR_py",
+  "type": "stdio",
+  "allowed_extensions": [
+    "streamforge-vdh@local.extension"
+  ]
+}

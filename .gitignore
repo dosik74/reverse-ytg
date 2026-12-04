@@ -1,0 +1,8 @@
+node_modules/
+web-ext-artifacts/
+*.xpi
+*.zip
+.DS_Store
+Thumbs.db
+companion/streamforge_companion.json
+companion/vdh_companion.bat

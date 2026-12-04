@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>StreamForge</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="../icons/icon-active.svg" alt="" class="logo">
+      <div>
+        <h1>StreamForge</h1>
+        <span class="subtitle">Без ограничений • v10 Autonomous</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btnRescan" class="icon-btn" title="Пересканировать страницу">↻</button>
+      <button id="btnSidebar" class="icon-btn" title="Открыть боковую панель">◧</button>
+      <button id="btnOptions" class="icon-btn" title="Настройки и правила">⚙</button>
+    </div>
+  </header>
+
+  <section class="page-bar">
+    <div id="pageTitle" class="page-title">Загрузка...</div>
+    <button id="btnDownloadMax" class="btn-primary btn-sm" disabled>⬇ Макс. качество</button>
+  </section>
+
+  <main id="streamList" class="stream-list">
+    <div class="empty">Поиск медиапотоков на вкладке...</div>
+  </main>
+
+  <section id="queuePreview" class="queue-preview hidden">
+    <div class="queue-header">
+      <span>Активные загрузки</span>
+      <button id="btnOpenQueueSidebar" class="link-btn">Вся очередь →</button>
+    </div>
+    <div id="queueMiniList" class="queue-mini-list"></div>
+  </section>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

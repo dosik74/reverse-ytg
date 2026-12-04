@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>StreamForge — Настройки и правила</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="container">
+    <header class="hero">
+      <img src="../icons/icon-active.svg" alt="" class="logo">
+      <div>
+        <h1>StreamForge — Настройки</h1>
+        <p>Автономное расширение для Firefox без ограничений качества и лицензионных лимитов</p>
+      </div>
+    </header>
+
+    <section class="panel">
+      <h2>Качество, формат и языки</h2>
+      <div class="grid">
+        <label>
+          Предпочтительное качество видео
+          <select id="preferredQuality">
+            <option value="max">Максимальное доступное (4K / 8K)</option>
+            <option value="2160">До 2160p (4K)</option>
+            <option value="1440">До 1440p (2K)</option>
+            <option value="1080">До 1080p (Full HD)</option>
+            <option value="720">До 720p (HD)</option>
+            <option value="480">До 480p</option>
+          </select>
+        </label>
+        <label>
+          Контейнер сохранения по умолчанию
+          <select id="preferredContainer">
+            <option value="auto">Авто (MP4 / WebM / MKV)</option>
+            <option value="mp4">MP4 (совместимый)</option>
+            <option value="mkv">MKV (Matroska — любые кодеки + субтитры)</option>
+            <option value="webm">WebM (VP9 / Opus)</option>
+            <option value="m4a">Только аудио (M4A)</option>
+          </select>
+        </label>
+        <label>
+          Предпочтительные языки аудио (через запятую)
+          <input id="preferredAudioLang" type="text" placeholder="ru,en,ja">
+        </label>
+        <label>
+          Предпочтительные языки субтитров (через запятую)
+          <input id="preferredSubLang" type="text" placeholder="ru,en">
+        </label>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>SmartNaming и папки</h2>
+      <div class="tokens">
+        Переменные:
+        <button type="button" class="chip" data-token="{title}">{title}</button>
+        <button type="button" class="chip" data-token="{quality}">{quality}</button>
+        <button type="button" class="chip" data-token="{fps}">{fps}</button>
+        <button type="button" class="chip" data-token="{codec}">{codec}</button>
+        <button type="button" class="chip" data-token="{domain}">{domain}</button>
+        <button type="button" class="chip" data-token="{date}">{date}</button>
+        <button type="button" class="chip" data-token="{time}">{time}</button>
+        <button type="button" class="chip" data-token="{lang}">{lang}</button>
+      </div>
+      <div class="grid">
+        <label>
+          Шаблон имени файла
+          <input id="smartNamingTemplate" type="text">
+        </label>
+        <label>
+          Подпапка в каталоге «Загрузки»
+          <input id="subfolderTemplate" type="text" placeholder="StreamForge/{domain}">
+        </label>
+      </div>
+      <div class="preview">Предпросмотр пути: <code id="namingPreview"></code></div>
+    </section>
+
+    <section class="panel">
+      <h2>Очередь и детектор потоков</h2>
+      <div class="grid">
+        <label>
+          Максимум одновременных загрузок
+          <input id="maxConcurrentDownloads" type="number" min="1" max="8">
+        </label>
+        <label>
+          Потоков на сегменты HLS/DASH
+          <input id="maxSegmentConcurrency" type="number" min="1" max="16">
+        </label>
+        <label>
+          Мин. размер прямого файла (КБ)
+          <input id="minFileSizeKb" type="number" min="0" max="10000">
+        </label>
+        <label class="checkbox-row">
+          <input id="ignoreMediaSegments" type="checkbox">
+          Скрывать отдельные сегменты (.ts / .m4s), когда есть плейлист
+        </label>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Обновляемые правила распознавания (Rules Engine)</h2>
+      <div class="rules-bar">
+        <input id="rulesUpdateUrl" type="url" placeholder="https://.../rules.json (опциональный URL обновлений)">
+        <button id="btnUpdateRulesUrl" type="button" class="btn-secondary">Обновить по URL</button>
+        <button id="btnResetRules" type="button" class="btn-secondary">Сбросить</button>
+      </div>
+      <textarea id="rulesetEditor" rows="10" spellcheck="false"></textarea>
+      <div class="rules-actions">
+        <button id="btnSaveRules" type="button" class="btn-secondary">Применить JSON правил</button>
+        <span id="rulesStatus" class="status-msg"></span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Опциональный Companion App (Native Messaging)</h2>
+      <p class="hint">
+        Все основные функции (MP4, HLS, DASH, MKV/WebM/M4A сборка) работают автономно внутри браузера.
+        Опциональный локальный скрипт <code>companion/vdh_companion.py</code> нужен только как запасной вариант
+        для потоков YouTube SABR или внешней обработки через <code>yt-dlp</code>.
+      </p>
+      <div class="grid">
+        <label class="checkbox-row">
+          <input id="useCompanionFallback" type="checkbox">
+          Использовать Companion для потоков SABR
+        </label>
+        <label>
+          Имя Native Messaging хоста
+          <input id="companionHostName" type="text">
+        </label>
+      </div>
+      <div class="rules-actions">
+        <button id="btnCheckCompanion" type="button" class="btn-secondary">Проверить Companion</button>
+        <span id="companionStatus" class="status-msg"></span>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <button id="btnSaveSettings" class="btn-primary">💾 Сохранить все настройки</button>
+      <span id="saveStatus" class="status-msg"></span>
+    </footer>
+  </div>
+  <script type="module" src="options.js"></script>
+</body>
+</html>
