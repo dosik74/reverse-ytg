@@ -48,7 +48,10 @@ async function init() {
 
 init();
 
-// Animated canvas toolbar icon when media is detected (VDH-style 3-sphere pulse)
+const activeLogoImg = new Image();
+activeLogoImg.src = browser.runtime.getURL('icons/logo-48.png');
+
+// Animated canvas toolbar icon using reversex yt logo when media is detected
 function renderAnimatedIconImageData(count, phase) {
   const size = 32;
   const canvas = document.createElement('canvas');
@@ -58,26 +61,12 @@ function renderAnimatedIconImageData(count, phase) {
 
   ctx.clearRect(0, 0, size, size);
 
-  // Rounded dark badge
-  ctx.fillStyle = count > 0 ? '#111827' : '#52525b';
-  ctx.beginPath();
-  ctx.roundRect(2, 2, 28, 28, 7);
-  ctx.fill();
-
-  const colors = count > 0 ? ['#ef4444', '#f59e0b', '#3b82f6'] : ['#a1a1aa', '#d4d4d8', '#71717a'];
-  const angleOffset = count > 0 ? phase * 0.45 : 0;
-  const cx = 16;
-  const cy = 16;
-  const orbit = count > 0 ? 5.5 + Math.sin(phase * 0.5) * 0.9 : 5.5;
-
-  for (let i = 0; i < 3; i++) {
-    const angle = angleOffset + (i * Math.PI * 2) / 3 - Math.PI / 2;
-    const x = cx + Math.cos(angle) * orbit;
-    const y = cy + Math.sin(angle) * orbit;
-    ctx.fillStyle = colors[i];
-    ctx.beginPath();
-    ctx.arc(x, y, 4.3, 0, Math.PI * 2);
-    ctx.fill();
+  if (activeLogoImg.complete && activeLogoImg.naturalWidth > 0) {
+    const scale = count > 0 ? 0.92 + Math.sin(phase * 0.4) * 0.08 : 0.9;
+    const drawSize = size * scale;
+    const offset = (size - drawSize) / 2;
+    ctx.drawImage(activeLogoImg, offset, offset, drawSize, drawSize);
+    return ctx.getImageData(0, 0, size, size);
   }
 
   return ctx.getImageData(0, 0, size, size);
@@ -95,19 +84,26 @@ function updateTabIcon(tabId) {
 
   browser.browserAction.setBadgeBackgroundColor({
     tabId,
-    color: '#2563eb'
+    color: '#0a84ff'
   }).catch(() => {});
 
   if (count > 0) {
-    browser.browserAction.setIcon({
-      tabId,
-      imageData: renderAnimatedIconImageData(count, animPhase)
-    }).catch(() => {});
+    if (activeLogoImg.complete && activeLogoImg.naturalWidth > 0) {
+      browser.browserAction.setIcon({
+        tabId,
+        imageData: renderAnimatedIconImageData(count, animPhase)
+      }).catch(() => {});
+    } else {
+      browser.browserAction.setIcon({
+        tabId,
+        path: { 16: 'icons/logo-16.png', 32: 'icons/logo-32.png' }
+      }).catch(() => {});
+    }
     ensureAnimationLoop();
   } else {
     browser.browserAction.setIcon({
       tabId,
-      path: { 16: 'icons/icon-idle.svg', 32: 'icons/icon-idle.svg' }
+      path: { 16: 'icons/logo-idle-16.png', 32: 'icons/logo-idle-32.png' }
     }).catch(() => {});
   }
 }
