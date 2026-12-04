@@ -36,6 +36,9 @@ async function init() {
   const stored = await browser.storage.local.get(['settings', 'ruleset']);
   if (stored.settings) {
     settings = { ...DEFAULT_SETTINGS, ...stored.settings };
+    if (settings.serverUrl === 'https://zoning-spin-kodak-supervision.trycloudflare.com') {
+      settings.serverUrl = DEFAULT_SETTINGS.serverUrl;
+    }
   }
   if (stored.ruleset) {
     const check = validateRuleset(stored.ruleset);
