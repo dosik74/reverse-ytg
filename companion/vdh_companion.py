@@ -46,9 +46,19 @@ def handle_download(msg):
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
 
     quality = str(msg.get('quality') or 'max')
-    fmt = 'bv*+ba/b' if quality == 'max' else f'bv*[height<={quality}]+ba/b[height<={quality}]/b'
+    container = str(msg.get('container') or 'auto').lower()
+    if container in ('m4a', 'mp3'):
+        fmt = 'ba/b'
+        cmd = [yt_dlp, '--no-playlist', '-x', '--audio-format', container, '-o', out_path, page_url]
+    else:
+        fmt = 'bv*+ba/b' if quality == 'max' else f'bv*[height<={quality}]+ba/b[height<={quality}]/b'
+        merge_fmt = 'mkv' if container == 'mkv' else ('webm' if container == 'webm' else 'mp4')
+        cmd = [yt_dlp, '--no-playlist', '-f', fmt, '--merge-output-format', merge_fmt]
+        if merge_fmt == 'mp4':
+            # Re-encode Opus/Vorbis audio to AAC so Windows players always have sound
+            cmd += ['--postprocessor-args', 'Merger+ffmpeg:-c:v copy -c:a aac -b:a 192k']
+        cmd += ['-o', out_path, page_url]
 
-    cmd = [yt_dlp, '--no-playlist', '-f', fmt, '-o', out_path, page_url]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         return {'ok': False, 'error': proc.stderr.strip() or f'yt-dlp exit {proc.returncode}'}

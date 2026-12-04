@@ -13,6 +13,9 @@ const els = {
   ignoreMediaSegments: document.getElementById('ignoreMediaSegments'),
   rulesUpdateUrl: document.getElementById('rulesUpdateUrl'),
   rulesetEditor: document.getElementById('rulesetEditor'),
+  backendMode: document.getElementById('backendMode'),
+  serverUrl: document.getElementById('serverUrl'),
+  serverStatus: document.getElementById('serverStatus'),
   useCompanionFallback: document.getElementById('useCompanionFallback'),
   companionHostName: document.getElementById('companionHostName'),
   namingPreview: document.getElementById('namingPreview'),
@@ -52,6 +55,8 @@ async function load() {
   els.minFileSizeKb.value = Math.round((settings.minDirectFileSizeBytes || 0) / 1024);
   els.ignoreMediaSegments.checked = Boolean(settings.ignoreMediaSegments);
   els.rulesUpdateUrl.value = settings.rulesUpdateUrl || '';
+  els.backendMode.value = settings.backendMode || 'auto';
+  els.serverUrl.value = settings.serverUrl ?? '';
   els.useCompanionFallback.checked = Boolean(settings.useCompanionFallback);
   els.companionHostName.value = settings.companionHostName || 'streamforge_companion';
   els.rulesetEditor.value = JSON.stringify(ruleset, null, 2);
@@ -81,6 +86,8 @@ document.getElementById('btnSaveSettings').addEventListener('click', async () =>
     minDirectFileSizeBytes: (Number(els.minFileSizeKb.value) || 0) * 1024,
     ignoreMediaSegments: els.ignoreMediaSegments.checked,
     rulesUpdateUrl: els.rulesUpdateUrl.value.trim(),
+    backendMode: els.backendMode.value,
+    serverUrl: els.serverUrl.value.trim(),
     useCompanionFallback: els.useCompanionFallback.checked,
     companionHostName: els.companionHostName.value.trim() || 'streamforge_companion'
   };
@@ -126,6 +133,21 @@ document.getElementById('btnUpdateRulesUrl').addEventListener('click', async () 
   } else {
     els.rulesetEditor.value = JSON.stringify(res.ruleset, null, 2);
     els.rulesStatus.textContent = `Обновлено до v${res.ruleset.version}`;
+  }
+});
+
+document.getElementById('btnCheckServer').addEventListener('click', async () => {
+  els.serverStatus.className = 'status-msg';
+  els.serverStatus.textContent = 'Проверка...';
+  const res = await browser.runtime.sendMessage({
+    type: 'CHECK_SERVER',
+    url: els.serverUrl.value.trim()
+  });
+  if (res.available) {
+    els.serverStatus.textContent = `Онлайн (yt-dlp: ${res.info?.ytDlp ? 'да' : 'нет'}, ffmpeg: ${res.info?.ffmpeg ? 'да' : 'нет'})`;
+  } else {
+    els.serverStatus.className = 'status-msg err';
+    els.serverStatus.textContent = `Недоступен: ${res.reason || 'ошибка'}`;
   }
 });
 

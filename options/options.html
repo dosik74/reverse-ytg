@@ -113,13 +113,25 @@
     </section>
 
     <section class="panel">
-      <h2>Опциональный Companion App (Native Messaging)</h2>
+      <h2>Сервер обработки и Companion (100% звук на YouTube 4K)</h2>
       <p class="hint">
-        Все основные функции (MP4, HLS, DASH, MKV/WebM/M4A сборка) работают автономно внутри браузера.
-        Опциональный локальный скрипт <code>companion/vdh_companion.py</code> нужен только как запасной вариант
-        для потоков YouTube SABR или внешней обработки через <code>yt-dlp</code>.
+        Если указан URL вашего сервера <code>ytdl_server.py</code> (или установлен локальный Windows Companion),
+        YouTube-потоки автоматически склеиваются через <code>yt-dlp + ffmpeg</code> со звуком.
       </p>
       <div class="grid">
+        <label>
+          Режим загрузки
+          <select id="backendMode">
+            <option value="auto">Авто (Сервер → Companion → Браузер)</option>
+            <option value="server">Только через сервер</option>
+            <option value="companion">Только локальный Companion</option>
+            <option value="browser">Только в браузере (без сервера)</option>
+          </select>
+        </label>
+        <label>
+          URL сервера (LAN / Tailscale / Cloudflare HTTPS)
+          <input id="serverUrl" type="url" placeholder="http://100.70.142.15:8080/ytdl">
+        </label>
         <label class="checkbox-row">
           <input id="useCompanionFallback" type="checkbox">
           Использовать Companion для потоков SABR
@@ -130,6 +142,8 @@
         </label>
       </div>
       <div class="rules-actions">
+        <button id="btnCheckServer" type="button" class="btn-secondary">Проверить сервер</button>
+        <span id="serverStatus" class="status-msg"></span>
         <button id="btnCheckCompanion" type="button" class="btn-secondary">Проверить Companion</button>
         <span id="companionStatus" class="status-msg"></span>
       </div>

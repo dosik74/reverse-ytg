@@ -275,6 +275,21 @@ browser.runtime.onMessage.addListener((msg, sender) => {
       })();
     }
 
+    case 'CHECK_SERVER': {
+      return (async () => {
+        const base = (msg.url || settings.serverUrl || '').replace(/\/+$/, '');
+        if (!base) return { available: false, reason: 'URL сервера не указан' };
+        try {
+          const res = await fetch(`${base}/health`);
+          if (!res.ok) return { available: false, reason: `HTTP ${res.status}` };
+          const info = await res.json();
+          return { available: Boolean(info?.ok), info };
+        } catch (err) {
+          return { available: false, reason: err.message };
+        }
+      })();
+    }
+
     case 'CHECK_COMPANION': {
       return (async () => {
         try {

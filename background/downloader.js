@@ -174,7 +174,28 @@ export class DownloadManager {
         throw new Error(`Поток защищён DRM (${stream.drmSystem || 'DRM'}). Обход DRM не поддерживается.`);
       }
 
-      if (useCompanion || stream.isSabrOnly) {
+      const mode = settings.backendMode || 'auto';
+      const isYoutubeOrAdaptive =
+        (stream.pageUrl || stream.url || '').includes('youtube.com') ||
+        stream.kind === STREAM_KIND.ADAPTIVE_PAIR ||
+        stream.isSabrOnly ||
+        stream.missingAudio;
+
+      if (mode === 'server' || (mode === 'auto' && settings.serverUrl && isYoutubeOrAdaptive)) {
+        const serverOk = await this.checkServerHealth(settings.serverUrl);
+        if (serverOk) {
+          await this.runServerDownload(job, stream, settings, container, ctrl.signal, updateProgress);
+          job.status = DOWNLOAD_STATUS.COMPLETED;
+          job.progress = 100;
+          this.notify();
+          return;
+        }
+        if (mode === 'server') {
+          throw new Error(`Сервер ${settings.serverUrl} недоступен`);
+        }
+      }
+
+      if (mode === 'companion' || useCompanion || stream.isSabrOnly) {
         await this.runCompanionDownload(job, stream, settings);
         job.status = DOWNLOAD_STATUS.COMPLETED;
         job.progress = 100;
@@ -679,6 +700,87 @@ export class DownloadManager {
       onProgress(loaded, total);
     }
     return concatBytes(chunks);
+  }
+
+  async checkServerHealth(serverUrl) {
+    if (!serverUrl) return false;
+    const base = serverUrl.replace(/\/+$/, '');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 1800);
+    try {
+      const res = await fetch(`${base}/health`, { signal: ctrl.signal });
+      if (!res.ok) return false;
+      const data = await res.json();
+      return Boolean(data?.ok && data?.ytDlp);
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async runServerDownload(job, stream, settings, container, signal, updateProgress) {
+    const base = settings.serverUrl.replace(/\/+$/, '');
+    const pageUrl = stream.pageUrl || stream.url;
+    const targetHeight = stream.height ? String(stream.height) : (settings.preferredQuality || 'max');
+    const resolvedContainer = container === 'auto' ? 'mp4' : container;
+    const finalFilename = job.filename.replace(/\.[a-z0-9]{2,5}$/i, `.${resolvedContainer}`);
+    job.filename = finalFilename;
+
+    updateProgress({ status: DOWNLOAD_STATUS.MUXING, progress: 35 });
+
+    const u = new URL(`${base}/download`);
+    u.searchParams.set('url', pageUrl);
+    u.searchParams.set('quality', targetHeight);
+    u.searchParams.set('container', resolvedContainer);
+    u.searchParams.set('filename', finalFilename.split('/').pop() || 'video.mp4');
+
+    const res = await fetch(u.toString(), { signal });
+    if (!res.ok) {
+      let msg = `Ошибка сервера HTTP ${res.status}`;
+      try {
+        const errJson = await res.json();
+        if (errJson?.error) msg = errJson.error;
+      } catch {
+        // ignore JSON parse error
+      }
+      throw new Error(msg);
+    }
+
+    const total = Number(res.headers.get('content-length')) || 0;
+    const reader = res.body?.getReader();
+    let bytes;
+    if (!reader) {
+      bytes = new Uint8Array(await res.arrayBuffer());
+    } else {
+      const chunks = [];
+      let loaded = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        loaded += value.byteLength;
+        updateProgress({
+          status: DOWNLOAD_STATUS.DOWNLOADING,
+          downloadedBytes: loaded,
+          totalBytes: total || loaded,
+          progress: total ? Math.min(96, Math.round((loaded / total) * 96)) : 75
+        });
+      }
+      bytes = concatBytes(chunks);
+    }
+
+    updateProgress({ status: DOWNLOAD_STATUS.SAVING, progress: 98 });
+    const blob = new Blob([bytes], { type: getMimeForExt(resolvedContainer) });
+    const blobUrl = URL.createObjectURL(blob);
+    const downloadId = await browser.downloads.download({
+      url: blobUrl,
+      filename: finalFilename,
+      saveAs: false,
+      conflictAction: 'uniquify'
+    });
+    this.blobUrls.set(downloadId, blobUrl);
+    job.downloadId = downloadId;
   }
 
   async runCompanionDownload(job, stream, settings) {

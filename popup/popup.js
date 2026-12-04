@@ -31,7 +31,8 @@ async function loadState() {
 
 function render() {
   pageTitleEl.textContent = state.meta?.title || 'Текущая вкладка';
-  const downloadable = state.streams.filter((s) => !s.isSubtitle && !s.isAudioOnly && !s.drmProtected && !s.missingAudio);
+  const hasExternalBackend = Boolean(state.settings?.serverUrl && state.settings?.backendMode !== 'browser') || Boolean(state.settings?.useCompanionFallback);
+  const downloadable = state.streams.filter((s) => !s.isSubtitle && !s.isAudioOnly && !s.drmProtected && (!s.missingAudio || hasExternalBackend));
   btnDownloadMax.disabled = downloadable.length === 0;
 
   if (!state.streams || state.streams.length === 0) {
@@ -175,11 +176,12 @@ function renderStreamCard(stream) {
     isAudioOnly: stream.isAudioOnly
   });
 
+  const hasExternalBackend = Boolean(state.settings?.serverUrl && state.settings?.backendMode !== 'browser') || Boolean(state.settings?.useCompanionFallback);
   const btnDl = document.createElement('button');
   btnDl.className = 'btn-primary btn-sm';
-  btnDl.textContent = stream.drmProtected ? 'DRM' : (stream.missingAudio ? '🔇 Нет звука' : '⬇ Скачать');
-  btnDl.disabled = Boolean(stream.drmProtected || stream.missingAudio);
-  if (stream.missingAudio) {
+  btnDl.textContent = stream.drmProtected ? 'DRM' : (stream.missingAudio && !hasExternalBackend ? '🔇 Нет звука' : '⬇ Скачать');
+  btnDl.disabled = Boolean(stream.drmProtected || (stream.missingAudio && !hasExternalBackend));
+  if (stream.missingAudio && !hasExternalBackend) {
     btnDl.title = 'Аудиодорожка ещё не поймана: запустите видео со звуком на 1–2 сек и нажмите ↻';
   }
   btnDl.addEventListener('click', async () => {
@@ -252,7 +254,8 @@ function escapeHtml(str) {
 }
 
 btnDownloadMax.addEventListener('click', async () => {
-  const best = state.streams.find((s) => !s.isSubtitle && !s.isAudioOnly && !s.drmProtected && !s.missingAudio);
+  const hasExternalBackend = Boolean(state.settings?.serverUrl && state.settings?.backendMode !== 'browser') || Boolean(state.settings?.useCompanionFallback);
+  const best = state.streams.find((s) => !s.isSubtitle && !s.isAudioOnly && !s.drmProtected && (!s.missingAudio || hasExternalBackend));
   if (!best) return;
   await browser.runtime.sendMessage({
     type: 'START_DOWNLOAD',

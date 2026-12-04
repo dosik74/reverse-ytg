@@ -20,6 +20,7 @@ let currentTabId = -1;
 let currentStreams = [];
 let currentMeta = {};
 let currentQueue = [];
+let currentSettings = {};
 
 function formatSize(bytes) {
   if (!bytes) return '0 Б';
@@ -41,6 +42,7 @@ async function refreshAll() {
   currentStreams = data.streams || [];
   currentMeta = data.meta || {};
   currentQueue = data.queue || [];
+  currentSettings = data.settings || {};
   renderQueue();
   renderStreams();
 }
@@ -137,6 +139,7 @@ function renderStreams() {
     return;
   }
 
+  const hasExternalBackend = Boolean(currentSettings.serverUrl && currentSettings.backendMode !== 'browser') || Boolean(currentSettings.useCompanionFallback);
   sidebarStreamsEl.innerHTML = '';
   for (const s of currentStreams) {
     const card = document.createElement('div');
@@ -150,8 +153,8 @@ function renderStreams() {
     `;
     const btn = document.createElement('button');
     btn.className = 'btn-small';
-    btn.textContent = s.drmProtected ? `DRM (${s.drmSystem})` : (s.missingAudio ? '🔇 Нет звука' : '⬇ Скачать');
-    btn.disabled = Boolean(s.drmProtected || s.missingAudio);
+    btn.textContent = s.drmProtected ? `DRM (${s.drmSystem})` : (s.missingAudio && !hasExternalBackend ? '🔇 Нет звука' : '⬇ Скачать');
+    btn.disabled = Boolean(s.drmProtected || (s.missingAudio && !hasExternalBackend));
     btn.addEventListener('click', () => {
       browser.runtime.sendMessage({
         type: 'START_DOWNLOAD',
